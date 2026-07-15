@@ -1,0 +1,7 @@
+FROM jupyterhub/jupyterhub:5
+
+# dockerspawner: spawns one Docker container per user (local equivalent of KubeSpawner)
+# oauthenticator: gives us GoogleOAuthenticator for "Sign in with Google" (Workspace-restricted)
+RUN pip install --no-cache-dir \
+    dockerspawner==13.* \
+    oauthenticator==17.*

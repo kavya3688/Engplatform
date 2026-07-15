@@ -1,0 +1,87 @@
+# values.yaml for the official "Zero to JupyterHub" Helm chart.
+#
+# Once your k8s cluster exists:
+#   helm repo add jupyterhub https://hub.jupyter.org/helm-chart/
+#   helm repo update
+#   helm upgrade --install jhub jupyterhub/jupyterhub \
+#     --namespace jupyterhub --create-namespace \
+#     --values values.yaml
+#
+# This chart uses KubeSpawner automatically - each user login creates a real
+# k8s Pod (+ PVC for their /home/jovyan/work), scheduled by your cluster.
+# Same authenticator concepts as the local docker-compose setup, just
+# expressed as Helm values instead of a Python config file.
+
+hub:
+  config:
+    JupyterHub:
+      authenticator_class: google
+    GoogleOAuthenticator:
+      client_id: "<from-google-cloud-console>"
+      client_secret: "<from-google-cloud-console>"
+      oauth_callback_url: "https://jupyter.yourcompany.com/hub/oauth_callback"
+      hosted_domain: ["yourcompany.com"]
+      login_service: "Google"
+      username_claim: "email"
+      allow_all: false
+    Authenticator:
+      # Only these users can log in. Mirror the USER_TIERS dict from
+      # local/jupyterhub_config.py. Add/remove via the JupyterHub admin UI
+      # later without redeploying, or edit this list and re-run helm upgrade.
+      allowed_users:
+        - jane      # premium
+        - bob       # free
+  # Per-tier resource limits (free vs premium) require the same
+  # pre_spawn_hook approach used locally, added via hub.extraConfig - ask
+  # when you're ready to bring tiers into the k8s deployment.
+  # Better: put client_secret in a k8s Secret and reference it via
+  # hub.config.GoogleOAuthenticator.client_secret referencing an envvar
+  # sourced from the secret, rather than committing it here. Ask if you
+  # want that wired up.
+
+singleuser:
+  image:
+    name: jupyter/pyspark-notebook
+    tag: latest
+  storage:
+    capacity: 10Gi
+    # EKS: use the gp3 EBS storage class (faster + cheaper than gp2)
+    dynamic:
+      storageClass: gp3
+  memory:
+    limit: 2G
+    guarantee: 1G
+  cpu:
+    limit: 2
+    guarantee: 0.5
+  defaultUrl: "/lab"
+
+  # ── Spark integration (pick one path once the cluster exists) ──
+  #
+  # Path A: client-mode PySpark, executors launched as k8s pods on demand
+  #   Each user's notebook submits Spark jobs directly to the k8s API and
+  #   Spark spins up/tears down executor pods itself. No separate Spark
+  #   cluster to manage. Good default for a 10-50 person team.
+  #   Requires a ServiceAccount with permission to create pods in the
+  #   spark-jobs namespace - set via extraEnv/serviceAccountName below.
+  #
+  # Path B: shared Spark cluster via the Spark Kubernetes Operator
+  #   One long-lived Spark cluster (or SparkApplication CRDs submitted per
+  #   job) that notebooks connect to as a client. Better if you want
+  #   centralized resource governance across the team.
+  #
+  # extraEnv:
+  #   SPARK_MASTER: "k8s://https://kubernetes.default.svc"
+  #   SPARK_EXECUTOR_INSTANCES: "2"
+  # serviceAccountName: spark-submit
+
+proxy:
+  service:
+    # On EKS this provisions an AWS Network Load Balancer automatically
+    type: LoadBalancer
+
+scheduling:
+  userScheduler:
+    enabled: true
+  podPriority:
+    enabled: true

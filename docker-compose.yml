@@ -1,0 +1,45 @@
+version: "3.8"
+
+# JupyterHub, running locally with DockerSpawner.
+# Each logged-in user gets their own container running jupyter/pyspark-notebook
+# (JupyterLab + Python + PySpark preinstalled), with a persistent volume for
+# their notebooks/.py files.
+#
+# This mirrors the architecture you'll use on Kubernetes later:
+#   DockerSpawner (here)  ->  KubeSpawner (on k8s)
+# The jupyterhub_config.py concepts carry over almost 1:1.
+
+services:
+  hub:
+    build:
+      context: .
+      dockerfile: Dockerfile.hub
+    container_name: jupyterhub
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      # Lets the hub spawn sibling containers (DockerSpawner talks to the
+      # docker daemon directly). On k8s this is replaced by KubeSpawner
+      # talking to the k8s API - no socket mount needed there.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./jupyterhub_config.py:/srv/jupyterhub/jupyterhub_config.py:ro
+      - jupyterhub_data:/srv/jupyterhub
+    environment:
+      AUTH_MODE: "${AUTH_MODE}"
+      DUMMY_PASSWORD: "${DUMMY_PASSWORD}"
+      # --- Only needed once AUTH_MODE=google (see .env.example) ---
+      OAUTH_CLIENT_ID: "${OAUTH_CLIENT_ID}"
+      OAUTH_CLIENT_SECRET: "${OAUTH_CLIENT_SECRET}"
+      OAUTH_CALLBACK_URL: "${OAUTH_CALLBACK_URL}"
+      GOOGLE_WORKSPACE_DOMAIN: "${GOOGLE_WORKSPACE_DOMAIN}"
+    networks:
+      - jupyterhub_net
+
+  # A private Docker network so spawned user containers can reach the hub.
+networks:
+  jupyterhub_net:
+    driver: bridge
+
+volumes:
+  jupyterhub_data:
